@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         TVer Deadline in Tab Title
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      1.2
 // @description  TVerのエピソードページで配信終了日をタブタイトルの先頭に出し、ページ内の「配信終了まで1週間以上」も実際の日時に書き換える
 // @match        https://tver.jp/*
 // @grant        none
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/silvers/userscripts/main/tver-deadline-in-tab-title.user.js
+// @downloadURL  https://raw.githubusercontent.com/silvers/userscripts/main/tver-deadline-in-tab-title.user.js
 // ==/UserScript==
 
 (function () {

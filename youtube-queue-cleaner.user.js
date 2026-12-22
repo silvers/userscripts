@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         YouTube Queue Cleaner
 // @namespace    http://tampermonkey.net/
-// @version      8.5
+// @version      8.6
 // @description  キューから「再生済み」「重複」を削除する。キューパネルのヘッダーに「整理」ボタンを追加
 // @author       silvers
 // @match        https://www.youtube.com/*
 // @grant        none
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/silvers/userscripts/main/youtube-queue-cleaner.user.js
+// @downloadURL  https://raw.githubusercontent.com/silvers/userscripts/main/youtube-queue-cleaner.user.js
 // ==/UserScript==
 
 (function () {

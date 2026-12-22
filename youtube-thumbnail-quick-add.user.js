@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         YouTube Thumbnail Quick Add
 // @namespace    http://tampermonkey.net/
-// @version      2.1
+// @version      2.2
 // @description  サムネイル左半分クリックで「後で見る」、右半分で「キューに追加」
 // @match        https://www.youtube.com/*
 // @grant        none
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/silvers/userscripts/main/youtube-thumbnail-quick-add.user.js
+// @downloadURL  https://raw.githubusercontent.com/silvers/userscripts/main/youtube-thumbnail-quick-add.user.js
 // ==/UserScript==
 
 (function () {

@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         YouTube Watch Two-Pane Layout
 // @namespace    http://tampermonkey.net/
-// @version      6.0
+// @version      6.1
 // @description  視聴ページを左右独立スクロールの2ペインにする。左：プレーヤー＋概要＋関連動画グリッド（縦積みカード）、右：キュー＋チャット＋コメント。シアター/全画面時は干渉しない。
 // @author       silvers
 // @match        https://www.youtube.com/*
 // @grant        none
 // @run-at       document-end
+// @updateURL    https://raw.githubusercontent.com/silvers/userscripts/main/youtube-watch-two-pane-layout.user.js
+// @downloadURL  https://raw.githubusercontent.com/silvers/userscripts/main/youtube-watch-two-pane-layout.user.js
 // ==/UserScript==
 
 (function () {

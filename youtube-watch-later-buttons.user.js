@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         YouTube Watch Later Quick Actions
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      1.2
 // @description  後で見るページに「キューに追加」「削除」ボタンを追加
 // @match        https://www.youtube.com/*
 // @grant        none
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/silvers/userscripts/main/youtube-watch-later-buttons.user.js
+// @downloadURL  https://raw.githubusercontent.com/silvers/userscripts/main/youtube-watch-later-buttons.user.js
 // ==/UserScript==
 
 (function () {
