@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Thumbnail Quick Add
 // @namespace    http://tampermonkey.net/
-// @version      2.3
+// @version      2.4
 // @description  サムネイル左半分クリックで「後で見る」、右半分で「キューに追加」
 // @match        https://www.youtube.com/*
 // @grant        none
@@ -59,6 +59,7 @@
     ytd-thumbnail:hover .thumbq-overlay,
     yt-thumbnail:hover .thumbq-overlay,
     a.yt-lockup-view-model__content-image:hover .thumbq-overlay,
+    a.ytLockupViewModelContentImage:hover .thumbq-overlay,
     [class*="thumbnail"]:hover .thumbq-overlay {
       opacity: 1;
     }
@@ -275,7 +276,9 @@
       addOverlay(t);
     });
     // 新型ホーム
-    document.querySelectorAll(`a.yt-lockup-view-model__content-image:not([${PROCESSED}])`).forEach(addOverlay);
+    document.querySelectorAll(
+      `:is(a.yt-lockup-view-model__content-image, a.ytLockupViewModelContentImage):not([${PROCESSED}])`
+    ).forEach(addOverlay);
     // yt-thumbnail
     document.querySelectorAll(`yt-thumbnail:not([${PROCESSED}])`).forEach((t) => {
       const link = t.querySelector('a');
