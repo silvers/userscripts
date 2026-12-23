@@ -12,6 +12,8 @@ const removeCommand = (id) => ({ playlistEditEndpoint: { playlistId: 'WL', actio
 const saveCommand = (id) => ({ playlistEditEndpoint: { playlistId: 'WL', actions: [
   { action: 'ACTION_ADD_VIDEO', addedVideoId: id }] } });
 
+const rendererContext = (command) => ({ commandContext: { onTap: { innertubeCommand: command } } });
+
 function element(props = {}) {
   const listeners = {};
   return {
@@ -27,12 +29,16 @@ function element(props = {}) {
 }
 
 // 共有メニューを1個だけ持つページ。rebinds が false なら、開いても前の動画の項目が残る
-function page({ url, itemsFor, rebinds }) {
+// data は画面の項目とは別に切り替わる、新型メニューの元データの動画
+function page({ url, itemsFor, rebinds, data = 'TARGET' }) {
   const pressed = [];
   const created = [];
   const popup = element({ bound: 'OLD', opened: false, close() { this.opened = false; } });
   const items = () => (popup.opened ? itemsFor(popup.bound, pressed) : []);
   popup.querySelectorAll = (sel) => (/item/.test(sel) ? items() : []);
+  popup.polymerController = { popups_: { 'yt-sheet-view-model': { openPopupAction: { popup: { sheetViewModel: {
+    content: { listViewModel: { listItems: itemsFor(data, []).map((item) => ({ listItemViewModel: {
+      title: { content: item.textContent }, rendererContext: rendererContext(item.command) } })) } } } } } } } };
   const menuButton = element({ click() { popup.opened = true; if (rebinds) popup.bound = 'TARGET'; } });
   const rows = [];
   const document = element({
@@ -60,9 +66,10 @@ function page({ url, itemsFor, rebinds }) {
 
 const legacyItem = (text, command, press) =>
   element({ textContent: text, data: { serviceEndpoint: command }, click: press });
+// 実際の新型メニューと同じく、保存の項目だけは画面側に命令を持たない
 const modernItem = (text, command, press) => element({
-  tagName: 'BUTTON', textContent: text, click: press,
-  parentElement: element({ data: { rendererContext: { commandContext: { onTap: { innertubeCommand: command } } } } }),
+  tagName: 'BUTTON', textContent: text, click: press, command,
+  parentElement: element(command.playlistEditEndpoint ? {} : { data: { rendererContext: rendererContext(command) } }),
 });
 
 const menu = (make, entries) => (id, pressed) => entries.map(([name, text, command]) =>
@@ -83,8 +90,8 @@ async function pressRowButton(label, rebinds) {
   return p;
 }
 
-async function clickThumbnail(clientX, make, rebinds) {
-  const p = page({ url: 'https://www.youtube.com/', rebinds, itemsFor: menu(make, [
+async function clickThumbnail(clientX, make, rebinds, data) {
+  const p = page({ url: 'https://www.youtube.com/', rebinds, data, itemsFor: menu(make, [
     ['queue', 'キューに追加', queueCommand], ['save', '[後で見る] に保存', saveCommand]]) });
   const container = element({ querySelector: () => p.menuButton });
   const link = element({
@@ -124,3 +131,9 @@ for (const [name, action, run] of cases) {
     assert.equal(p.popup.opened, false);
   });
 }
+
+test('thumbnail: save (modern menu): presses nothing while only the menu data is stale', async () => {
+  const p = await clickThumbnail(10, modernItem, true, 'OLD');
+  assert.deepEqual(p.pressed, []);
+  assert.match(p.toast(), /menu-not-matched/);
+});

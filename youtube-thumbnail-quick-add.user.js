@@ -185,11 +185,38 @@
     return {};
   }
 
-  function findMenuItem(isTarget) {
-    return Array.from(document.querySelectorAll(
-      'ytd-popup-container ytd-menu-service-item-renderer, ytd-popup-container yt-list-view-model [role="menuitem"]'
-    )).find((el) => el.getClientRects().length > 0 && isTarget(commandOf(el)));
+  const MODERN_ITEM = 'ytd-popup-container yt-list-view-model [role="menuitem"]';
+
+  const visibleItems = (selector) => Array.from(document.querySelectorAll(selector))
+    .filter((el) => el.getClientRects().length > 0);
+
+  const findItem = (isTarget) =>
+    visibleItems(`ytd-popup-container ytd-menu-service-item-renderer, ${MODERN_ITEM}`)
+      .find((el) => isTarget(commandOf(el)));
+
+  // 新型の「[後で見る] に保存」だけは、画面の項目から命令を取り出せない。
+  // メニューの元データには命令があるが、画面の項目より先に次の動画へ切り替わるため、
+  // 元データの一致だけで押すと前の動画を保存しうる。同じメニューのキュー項目で画面側も照合する
+  function findModernSaveItem(videoId) {
+    const items = visibleItems(MODERN_ITEM);
+    if (!items.some((el) => addsToQueue(videoId)(commandOf(el)))) return undefined;
+
+    const entries = document.querySelector('ytd-popup-container')
+      ?.polymerController?.popups_?.['yt-sheet-view-model']
+      ?.openPopupAction?.popup?.sheetViewModel?.content?.listViewModel?.listItems ?? [];
+    if (entries.length !== items.length) return undefined;
+
+    return items.find((el, i) => {
+      const entry = entries[i].listItemViewModel;
+      const command = entry?.rendererContext?.commandContext?.onTap?.innertubeCommand;
+      return !!command && addsToWatchLater(videoId)(command)
+        && entry.title?.content?.trim() === el.textContent.trim();
+    });
   }
+
+  const findQueueItem = (videoId) => findItem(addsToQueue(videoId));
+  const findSaveItem = (videoId) =>
+    findItem(addsToWatchLater(videoId)) ?? findModernSaveItem(videoId);
 
   function closeMenu() {
     document.querySelectorAll('ytd-popup-container tp-yt-iron-dropdown').forEach((d) => {
@@ -199,14 +226,14 @@
 
   // --- メニューを開いて該当項目をクリック ---
   // 戻り値: null = 成功 / 文字列 = 失敗理由
-  async function clickMenuItem(menuBtn, isTarget) {
+  async function clickMenuItem(menuBtn, findTarget) {
     menuBtn.click();
 
     // ポップアップは全動画で1個を使い回し、閉じた後も前の動画の項目が残る。
     // 文言や開閉状態では区別できないので、項目が実行する命令の ID が対象と一致するまで待つ
     for (let i = 0; i < 30; i++) {
       await sleep(100);
-      const item = findMenuItem(isTarget);
+      const item = findTarget();
       if (item) {
         item.click();
         return null;
@@ -295,8 +322,8 @@
     const action = isLeft ? '後で見るに追加' : 'キューに追加';
 
     try {
-      const isTarget = isLeft ? addsToWatchLater(videoId) : addsToQueue(videoId);
-      const reason = await clickMenuItem(result.menuBtn, isTarget);
+      const findTarget = () => (isLeft ? findSaveItem(videoId) : findQueueItem(videoId));
+      const reason = await clickMenuItem(result.menuBtn, findTarget);
       if (reason) {
         console.warn(LOG, action, '失敗', reason, videoId);
         showToast(`「${action}」に失敗しました (${reason})`);
