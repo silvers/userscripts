@@ -129,7 +129,7 @@
 
   function reportFailure(action, reason) {
     console.warn(LOG_PREFIX, action, '失敗', reason);
-    showToast(`${action}に失敗しました (${reason})`);
+    showToast(`「${action}」に失敗しました (${reason})`);
   }
 
   function addButtons(renderer) {

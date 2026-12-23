@@ -299,7 +299,7 @@
       const reason = await clickMenuItem(result.menuBtn, isTarget);
       if (reason) {
         console.warn(LOG, action, '失敗', reason, videoId);
-        showToast(`${action}に失敗しました (${reason})`);
+        showToast(`「${action}」に失敗しました (${reason})`);
       }
     } finally {
       processing = false;
