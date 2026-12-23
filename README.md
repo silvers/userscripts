@@ -5,6 +5,7 @@
 <!-- scripts:start -->
 | スクリプト | 内容 | |
 |---|---|---|
+| [Calil List Pagination Expander V2](calil-list-pagination.user.js) | カーリルの読みたい本リストのページャーを拡張（待機処理・構造判定追加版） | [インストール](https://raw.githubusercontent.com/silvers/userscripts/main/calil-list-pagination.user.js) |
 | [Claude 中継ページを自動で閉じる](claude-redirect-autoclose.user.js) | Notion の「Claude で開く」から開いた中継ページ（silvers.github.io/claude）を、Claude アプリに切り替わったら閉じる | [インストール](https://raw.githubusercontent.com/silvers/userscripts/main/claude-redirect-autoclose.user.js) |
 | [TVer Deadline in Tab Title](tver-deadline-in-tab-title.user.js) | TVerのエピソードページで配信終了日をタブタイトルの先頭に出し、ページ内の「配信終了まで1週間以上」も実際の日時に書き換える | [インストール](https://raw.githubusercontent.com/silvers/userscripts/main/tver-deadline-in-tab-title.user.js) |
 | [YouTube Queue Cleaner](youtube-queue-cleaner.user.js) | キューから「再生済み」「重複」を削除する。キューパネルのヘッダーに「整理」ボタンを追加 | [インストール](https://raw.githubusercontent.com/silvers/userscripts/main/youtube-queue-cleaner.user.js) |
