@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Thumbnail Quick Add
 // @namespace    http://tampermonkey.net/
-// @version      2.2
+// @version      2.3
 // @description  サムネイル左半分クリックで「後で見る」、右半分で「キューに追加」
 // @match        https://www.youtube.com/*
 // @grant        none
@@ -15,6 +15,7 @@
 
   const LOG = '[YT-ThumbQ]';
   const PROCESSED = 'data-thumbq';
+  const TOAST_ID = 'thumbq-toast';
 
   const EXCLUDED_PATHS = ['/feed/history', '/playlist?list=WL'];
 
@@ -92,6 +93,13 @@
     return null;
   }
 
+  function videoIdOf(thumbLink) {
+    const href = thumbLink.closest('a')?.href;
+    if (!href) return null;
+    const url = new URL(href);
+    return url.searchParams.get('v') || url.pathname.match(/^\/shorts\/([^/]+)/)?.[1] || null;
+  }
+
   // --- 動画コンテナとメニューを探す ---
   function findContainerAndMenu(thumbLink) {
     // 上方向にコンテナを探す
@@ -140,56 +148,100 @@
     return { container, menuBtn };
   }
 
-  // --- ポップアップメニュー内のアイテムを取得 ---
-  function getPopupMenuItems() {
-    const popup = document.querySelector('ytd-popup-container');
-    if (!popup) return [];
+  function showToast(message) {
+    document.getElementById(TOAST_ID)?.remove();
+    const toast = document.createElement('div');
+    toast.id = TOAST_ID;
+    toast.textContent = message;
+    toast.style.cssText = `
+      position: fixed; top: 80px; right: 24px; z-index: 9999;
+      background: rgba(0,0,0,0.9); color: #fff;
+      padding: 12px 24px; border-radius: 8px;
+      font-size: 14px; font-family: Roboto, Arial, sans-serif;
+      pointer-events: none;
+    `;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 4000);
+  }
 
-    // 従来型 + 新型(yt-list-item-view-model) + 最新型(yt-list-view-model 内の button[role="menuitem"])
-    const items = popup.querySelectorAll(
-      'ytd-menu-service-item-renderer, ytd-menu-navigation-item-renderer, yt-list-item-view-model[role="menuitem"], yt-list-view-model [role="menuitem"]'
-    );
-    return Array.from(items).filter((el) => {
-      const dropdown = el.closest('tp-yt-iron-dropdown');
-      if (dropdown && dropdown.style.display === 'none') return false;
-      if (dropdown && dropdown.getAttribute('aria-hidden') === 'true') return false;
-      return true;
+  const addsToQueue = (videoId) => (command) =>
+    !!videoId && !!command.signalServiceEndpoint?.actions?.some(({ addToPlaylistCommand: add }) =>
+      add?.listType === 'PLAYLIST_EDIT_LIST_TYPE_QUEUE' && add.videoId === videoId);
+
+  const addsToWatchLater = (videoId) => (command) => {
+    const edit = command.playlistEditEndpoint;
+    return !!videoId && edit?.playlistId === 'WL' && !!edit.actions?.some((a) =>
+      a.action === 'ACTION_ADD_VIDEO' && a.addedVideoId === videoId);
+  };
+
+  // --- メニュー項目が実行する命令を取り出す ---
+  function commandOf(item) {
+    if (item.data?.serviceEndpoint) return item.data.serviceEndpoint;
+    // 新型は項目自身ではなく、項目を包む要素が命令を持つ
+    for (let el = item; el && el.tagName !== 'YTD-POPUP-CONTAINER'; el = el.parentElement) {
+      const command = el.data?.rendererContext?.commandContext?.onTap?.innertubeCommand;
+      if (command) return command;
+    }
+    return {};
+  }
+
+  const MODERN_ITEM = 'ytd-popup-container yt-list-view-model [role="menuitem"]';
+
+  const visibleItems = (selector) => Array.from(document.querySelectorAll(selector))
+    .filter((el) => el.getClientRects().length > 0);
+
+  const findItem = (isTarget) =>
+    visibleItems(`ytd-popup-container ytd-menu-service-item-renderer, ${MODERN_ITEM}`)
+      .find((el) => isTarget(commandOf(el)));
+
+  // 新型の「[後で見る] に保存」だけは、画面の項目から命令を取り出せない。
+  // メニューの元データには命令があるが、画面の項目より先に次の動画へ切り替わるため、
+  // 元データの一致だけで押すと前の動画を保存しうる。同じメニューのキュー項目で画面側も照合する
+  function findModernSaveItem(videoId) {
+    const items = visibleItems(MODERN_ITEM);
+    if (!items.some((el) => addsToQueue(videoId)(commandOf(el)))) return undefined;
+
+    const entries = document.querySelector('ytd-popup-container')
+      ?.polymerController?.popups_?.['yt-sheet-view-model']
+      ?.openPopupAction?.popup?.sheetViewModel?.content?.listViewModel?.listItems ?? [];
+    if (entries.length !== items.length) return undefined;
+
+    return items.find((el, i) => {
+      const entry = entries[i].listItemViewModel;
+      const command = entry?.rendererContext?.commandContext?.onTap?.innertubeCommand;
+      return !!command && addsToWatchLater(videoId)(command)
+        && entry.title?.content?.trim() === el.textContent.trim();
+    });
+  }
+
+  const findQueueItem = (videoId) => findItem(addsToQueue(videoId));
+  const findSaveItem = (videoId) =>
+    findItem(addsToWatchLater(videoId)) ?? findModernSaveItem(videoId);
+
+  function closeMenu() {
+    document.querySelectorAll('ytd-popup-container tp-yt-iron-dropdown').forEach((d) => {
+      if (d.opened) d.close();
     });
   }
 
   // --- メニューを開いて該当項目をクリック ---
-  async function clickMenuItem(menuBtn, matchTexts) {
+  // 戻り値: null = 成功 / 文字列 = 失敗理由
+  async function clickMenuItem(menuBtn, findTarget) {
     menuBtn.click();
 
-    let menuItems = [];
+    // ポップアップは全動画で1個を使い回し、閉じた後も前の動画の項目が残る。
+    // 文言や開閉状態では区別できないので、項目が実行する命令の ID が対象と一致するまで待つ
     for (let i = 0; i < 30; i++) {
       await sleep(100);
-      menuItems = getPopupMenuItems();
-      if (menuItems.length > 0) break;
-    }
-
-    if (menuItems.length === 0) {
-      console.warn(LOG, 'メニューアイテムが見つかりません');
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      return false;
-    }
-
-    // 空白を正規化して比較
-    const normalize = (s) => s.replace(/\s+/g, '');
-    for (const item of menuItems) {
-      const text = normalize(item.textContent);
-      for (const match of matchTexts) {
-        if (text.includes(normalize(match))) {
-          console.log(LOG, 'クリック:', item.textContent.trim());
-          item.click();
-          return true;
-        }
+      const item = findTarget();
+      if (item) {
+        item.click();
+        return null;
       }
     }
 
-    console.warn(LOG, '一致なし:', matchTexts);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    return false;
+    closeMenu();
+    return 'menu-not-matched';
   }
 
   // --- オーバーレイを追加 ---
@@ -251,6 +303,9 @@
     const thumbLink = findThumbnailLink(e.target);
     if (!thumbLink) return; // サムネイル以外のクリックはスルー
 
+    const videoId = videoIdOf(thumbLink);
+    if (!videoId) return; // 再生リストなど、動画を特定できないものは通常遷移させる
+
     const result = findContainerAndMenu(thumbLink);
     if (!result) return; // メニューが見つからない場合はスルー（通常遷移させる）
 
@@ -264,23 +319,14 @@
     const isLeft = clickX < rect.width / 2;
 
     processing = true;
-    console.log(LOG, isLeft ? '後で見る' : 'キュー', '実行開始');
+    const action = isLeft ? '後で見るに追加' : 'キューに追加';
 
     try {
-      if (isLeft) {
-        await clickMenuItem(result.menuBtn, [
-          '[後で見る]に保存',
-          '後で見るに保存',
-          '後で見るに追加',
-          '[後で見る]に追加',
-          'Save to Watch later',
-          'Add to Watch later',
-        ]);
-      } else {
-        await clickMenuItem(result.menuBtn, [
-          'キューに追加',
-          'Add to queue',
-        ]);
+      const findTarget = () => (isLeft ? findSaveItem(videoId) : findQueueItem(videoId));
+      const reason = await clickMenuItem(result.menuBtn, findTarget);
+      if (reason) {
+        console.warn(LOG, action, '失敗', reason, videoId);
+        showToast(`「${action}」に失敗しました (${reason})`);
       }
     } finally {
       processing = false;

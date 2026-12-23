@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Watch Later Quick Actions
 // @namespace    http://tampermonkey.net/
-// @version      1.2
+// @version      1.3
 // @description  後で見るページに「キューに追加」「削除」ボタンを追加
 // @match        https://www.youtube.com/*
 // @grant        none
@@ -14,6 +14,7 @@
   'use strict';
 
   const BUTTON_CLASS = 'wl-quick-action-btn';
+  const TOAST_ID = 'wl-quick-action-toast';
   const LOG_PREFIX = '[WL-Quick]';
 
   const style = document.createElement('style');
@@ -62,76 +63,73 @@
     return new Promise((r) => setTimeout(r, ms));
   }
 
-  // ポップアップコンテナ内のメニューアイテムを取得
-  function getPopupMenuItems() {
-    const popup = document.querySelector('ytd-popup-container');
-    if (!popup) return [];
+  function showToast(message) {
+    document.getElementById(TOAST_ID)?.remove();
+    const toast = document.createElement('div');
+    toast.id = TOAST_ID;
+    toast.textContent = message;
+    toast.style.cssText = `
+      position: fixed; top: 80px; right: 24px; z-index: 9999;
+      background: rgba(0,0,0,0.9); color: #fff;
+      padding: 12px 24px; border-radius: 8px;
+      font-size: 14px; font-family: Roboto, Arial, sans-serif;
+      pointer-events: none;
+    `;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 4000);
+  }
 
-    // 表示中のドロップダウン内のメニューアイテムを全て取得
-    const items = popup.querySelectorAll(
-      'ytd-menu-service-item-renderer, ytd-menu-navigation-item-renderer'
-    );
-    // 表示されているもののみ返す
-    return Array.from(items).filter((el) => {
-      const dropdown = el.closest('tp-yt-iron-dropdown');
-      if (dropdown && dropdown.style.display === 'none') return false;
-      return el.offsetParent !== null;
+  const addsToQueue = (videoId) => (command) =>
+    !!videoId && !!command.signalServiceEndpoint?.actions?.some(({ addToPlaylistCommand: add }) =>
+      add?.listType === 'PLAYLIST_EDIT_LIST_TYPE_QUEUE' && add.videoId === videoId);
+
+  const removesFromWatchLater = (setVideoId) => (command) => {
+    const edit = command.playlistEditEndpoint;
+    return !!setVideoId && edit?.playlistId === 'WL' && !!edit.actions?.some((a) =>
+      a.action === 'ACTION_REMOVE_VIDEO' && a.setVideoId === setVideoId);
+  };
+
+  function findMenuItem(isTarget) {
+    return Array.from(
+      document.querySelectorAll('ytd-popup-container ytd-menu-service-item-renderer')
+    ).find((el) => el.getClientRects().length > 0 && isTarget(el.data?.serviceEndpoint ?? {}));
+  }
+
+  function closeMenu() {
+    document.querySelectorAll('ytd-popup-container tp-yt-iron-dropdown').forEach((d) => {
+      if (d.opened) d.close();
     });
   }
 
-  // メニューを開いて指定のテキストを含むアイテムをクリックする
-  async function clickMenuItem(renderer, matchTexts) {
-    // メニューボタンを探す（複数のセレクタを試行）
+  // 戻り値: null = 成功 / 文字列 = 失敗理由
+  async function clickMenuItem(renderer, isTarget) {
     const menuBtn =
       renderer.querySelector('ytd-menu-renderer #button') ||
       renderer.querySelector('ytd-menu-renderer yt-icon-button button') ||
       renderer.querySelector('ytd-menu-renderer yt-icon-button') ||
       renderer.querySelector('ytd-menu-renderer button');
+    if (!menuBtn) return 'no-menu-button';
 
-    if (!menuBtn) {
-      console.warn(LOG_PREFIX, 'メニューボタンが見つかりません');
-      return false;
-    }
-
-    // メニューを開く
     menuBtn.click();
 
-    // ポップアップのメニューアイテムが出現するまで待つ
-    let menuItems = [];
+    // ポップアップは全動画で1個を使い回し、閉じた後も前の動画の項目が残る。
+    // 文言や開閉状態では区別できないので、項目が実行する命令の ID が対象と一致するまで待つ
     for (let i = 0; i < 30; i++) {
       await sleep(100);
-      menuItems = getPopupMenuItems();
-      if (menuItems.length > 0) break;
-    }
-
-    if (menuItems.length === 0) {
-      console.warn(LOG_PREFIX, 'メニューアイテムが見つかりません');
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      return false;
-    }
-
-    console.log(
-      LOG_PREFIX,
-      'メニューアイテム:',
-      menuItems.map((el) => el.textContent.trim())
-    );
-
-    // テキストマッチでクリック
-    for (const item of menuItems) {
-      const text = item.textContent.trim();
-      for (const match of matchTexts) {
-        if (text.includes(match)) {
-          console.log(LOG_PREFIX, 'クリック:', text);
-          item.click();
-          return true;
-        }
+      const item = findMenuItem(isTarget);
+      if (item) {
+        item.click();
+        return null;
       }
     }
 
-    // 見つからなかった場合はEscでメニューを閉じる
-    console.warn(LOG_PREFIX, '一致するメニュー項目なし。候補:', matchTexts);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    return false;
+    closeMenu();
+    return 'menu-not-matched';
+  }
+
+  function reportFailure(action, reason) {
+    console.warn(LOG_PREFIX, action, '失敗', reason);
+    showToast(`「${action}」に失敗しました (${reason})`);
   }
 
   function addButtons(renderer) {
@@ -148,9 +146,12 @@
       e.stopPropagation();
       queueBtn.disabled = true;
       queueBtn.textContent = '...';
-      const ok = await clickMenuItem(renderer, ['キューに追加', 'Add to queue']);
-      queueBtn.textContent = ok ? '追加済み' : 'キューに追加';
-      if (!ok) queueBtn.disabled = false;
+      const reason = await clickMenuItem(renderer, addsToQueue(renderer.data?.videoId));
+      queueBtn.textContent = reason ? 'キューに追加' : '追加済み';
+      if (reason) {
+        queueBtn.disabled = false;
+        reportFailure('キューに追加', reason);
+      }
     });
 
     const deleteBtn = document.createElement('button');
@@ -161,13 +162,14 @@
       e.stopPropagation();
       deleteBtn.disabled = true;
       deleteBtn.textContent = '...';
-      const ok = await clickMenuItem(renderer, [
-        '[後で見る]から削除',
-        'Remove from Watch later',
-      ]);
-      if (!ok) {
+      const reason = await clickMenuItem(
+        renderer,
+        removesFromWatchLater(renderer.data?.setVideoId)
+      );
+      if (reason) {
         deleteBtn.textContent = '削除';
         deleteBtn.disabled = false;
+        reportFailure('削除', reason);
       }
     });
 
